@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#2563eb" />
+  <path d="M128 112h168l88 88v200a24 24 0 0 1-24 24H128a24 24 0 0 1-24-24V136a24 24 0 0 1 24-24z" fill="#ffffff" />
+  <path d="M296 112v88h88z" fill="#bfdbfe" />
+  <rect x="208" y="136" width="28" height="20" rx="4" fill="#2563eb" />
+  <rect x="236" y="164" width="28" height="20" rx="4" fill="#2563eb" />
+  <rect x="208" y="192" width="28" height="20" rx="4" fill="#2563eb" />
+  <rect x="236" y="220" width="28" height="20" rx="4" fill="#2563eb" />
+  <rect x="204" y="252" width="64" height="56" rx="10" fill="#1d4ed8" />
+  <circle cx="236" cy="280" r="10" fill="#ffffff" />
+  <text x="256" y="382" font-family="sans-serif" font-weight="bold" font-size="64" fill="#1e293b" text-anchor="middle">ZIP</text>
+</svg>

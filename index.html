@@ -1,0 +1,1834 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+  <title>ZipView PWA</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  <!-- 商用利用可能な無料OSSライブラリ -->
+  <script src="https://cdn.jsdelivr.net/npm/@zip.js/zip.js@2.7.52/dist/zip-full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/encoding-japanese@2.2.0/encoding.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.2/dist/docx-preview.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warning: #d97706;
+    }
+    [data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #334155;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ヘッダー */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+      white-space: nowrap;
+    }
+    .version {
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--text-muted);
+      padding: 2px 6px;
+      border-radius: 999px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-badge {
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .status-online { background: rgba(22, 163, 74, 0.12); color: var(--success); }
+    .status-offline { background: rgba(217, 119, 6, 0.15); color: var(--warning); }
+
+    button, .btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+    button:hover, .btn:hover { filter: brightness(0.95); }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .btn-primary:hover { background: var(--primary-hover); filter: none; }
+
+    /* メインレイアウト */
+    main {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* 初期ドロップ画面 */
+    #dropZoneOverlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    #dropZoneOverlay.hidden { display: none; }
+    .drop-card {
+      max-width: 520px;
+      width: 100%;
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: 16px;
+      padding: 36px 24px;
+      text-align: center;
+      transition: 0.2s;
+    }
+    .drop-card.dragover {
+      border-color: var(--primary);
+      background: rgba(37, 99, 235, 0.05);
+    }
+    .drop-icon { font-size: 3rem; margin-bottom: 12px; }
+    .drop-title { font-size: 1.15rem; font-weight: 700; margin-bottom: 8px; }
+    .drop-desc { font-size: 0.85rem; color: var(--text-muted); line-height: 1.6; margin-bottom: 16px; }
+    .memory-estimate {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 20px;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      color: var(--text);
+      text-align: left;
+    }
+    .memory-estimate strong { color: var(--primary); }
+    .memory-estimate small { display: block; color: var(--text-muted); margin-top: 2px; }
+
+    /* 左ペイン：ファイル一覧 */
+    #explorerPane {
+      width: 340px;
+      max-width: 100%;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex-shrink: 0;
+    }
+    .explorer-top {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .zip-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      gap: 6px;
+    }
+    .zip-name {
+      font-weight: 700;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .search-input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.85rem;
+    }
+    .breadcrumbs {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 0.8rem;
+      padding: 6px 10px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+    .crumb {
+      cursor: pointer;
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .crumb:hover { text-decoration: underline; }
+    .crumb-sep { color: var(--text-muted); }
+
+    .file-list {
+      flex: 1;
+      overflow-y: auto;
+      list-style: none;
+    }
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+    .file-item:hover { background: var(--surface-2); }
+    .file-item.active { background: rgba(37, 99, 235, 0.12); border-left: 3px solid var(--primary); }
+    .file-icon { font-size: 1.25rem; flex-shrink: 0; width: 24px; text-align: center; }
+    .file-info { flex: 1; min-width: 0; }
+    .file-name {
+      font-size: 0.88rem;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+
+    /* 右ペイン：プレビュー */
+    #viewerPane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg);
+    }
+    .viewer-toolbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-height: 48px;
+    }
+    .viewer-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+    #backToListBtn { display: none; }
+    .viewer-filename {
+      font-size: 0.9rem;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .viewer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .viewer-body {
+      flex: 1;
+      overflow: auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      color: var(--text-muted);
+      padding: 24px;
+    }
+
+    /* 各ビュアー専用スタイル */
+    .media-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow: auto;
+    }
+    .media-stage.pannable {
+      display: block;
+      cursor: grab;
+      user-select: none;
+    }
+    .media-stage.pannable.dragging,
+    .pdf-container.dragging {
+      cursor: grabbing;
+    }
+    .img-pan-inner {
+      min-width: 100%;
+      min-height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .media-stage img {
+      display: block;
+      max-width: none;
+      max-height: none;
+      pointer-events: none;
+      transition: transform 0.15s;
+      transform-origin: center;
+    }
+    .media-stage video { max-width: 100%; max-height: 85vh; border-radius: 8px; background: #000; }
+
+    .sub-controls {
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 0.82rem;
+    }
+
+    /* PDF */
+    .pdf-container {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 12px;
+      background: #475569;
+      cursor: grab;
+      user-select: none;
+    }
+    .modal-btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .modal-btn-stack button {
+      width: 100%;
+      justify-content: flex-start;
+      padding: 10px 12px;
+      text-align: left;
+      white-space: normal;
+    }
+    .pdf-container canvas {
+      background: #fff;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      max-width: none;
+    }
+
+    /* テキスト・コード */
+    .code-viewer {
+      flex: 1;
+      margin: 0;
+      padding: 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-all;
+      background: var(--surface);
+      color: var(--text);
+      overflow: auto;
+    }
+
+    /* HTML */
+    .html-frame {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #fff;
+    }
+
+    /* Excel */
+    .excel-wrap {
+      flex: 1;
+      overflow: auto;
+      background: #fff;
+      color: #0f172a;
+      padding: 12px;
+    }
+    .excel-wrap table {
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      min-width: 100%;
+    }
+    .excel-wrap th, .excel-wrap td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 8px;
+      white-space: nowrap;
+    }
+    .excel-wrap tr:nth-child(even) { background: #f8fafc; }
+
+    /* Word */
+    .docx-wrap {
+      flex: 1;
+      overflow: auto;
+      background: #cbd5e1;
+      padding: 16px;
+    }
+
+    /* PowerPoint 簡易スライド */
+    .pptx-wrap {
+      flex: 1;
+      overflow: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      background: var(--surface-2);
+    }
+    .pptx-slide {
+      width: 100%;
+      max-width: 820px;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+      padding: 20px 24px;
+      border-top: 4px solid var(--primary);
+    }
+    .pptx-slide-num {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 10px;
+    }
+    .pptx-text p { margin-bottom: 6px; line-height: 1.5; font-size: 0.92rem; }
+    .pptx-images {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .pptx-images img {
+      max-width: 100%;
+      max-height: 360px;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      object-fit: contain;
+    }
+
+    /* モーダル（パスワード・ローディング） */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 380px;
+      width: 100%;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+    }
+    .modal-title { font-weight: 700; margin-bottom: 8px; }
+    .modal-input {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      margin: 10px 0;
+      font-size: 0.95rem;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+    .loading-toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 90;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    }
+    .loading-toast.show { display: flex; }
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* スマホ・タブレット向けレスポンシブ切替 */
+    @media (max-width: 820px) {
+      #explorerPane { width: 100%; border-right: none; }
+      #viewerPane { display: none; width: 100%; }
+      body.mobile-viewing #explorerPane { display: none; }
+      body.mobile-viewing #viewerPane { display: flex; }
+      #backToListBtn { display: inline-flex; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>📦 ZipView</span>
+      <span class="version" id="appVersionBadge"></span>
+    </div>
+    <div class="header-actions">
+      <span id="netStatus" class="status-badge status-online">● オンライン</span>
+      <button id="openZipBtn" class="btn-primary" type="button">📂 ZIPを開く</button>
+      <button id="themeBtn" type="button" title="テーマ切替">🌓</button>
+      <input type="file" id="zipFileInput" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+    </div>
+  </header>
+
+  <main>
+    <!-- 初期画面 -->
+    <div id="dropZoneOverlay">
+      <div class="drop-card" id="dropCard">
+        <div class="drop-icon">🗜️</div>
+        <div class="drop-title">ZIPファイルを選択またはドロップ</div>
+        <div class="drop-desc">
+          ファイルは外部サーバーに送信されず、端末内だけで安全に解凍・閲覧できます。<br>
+          パスワード付きZIP・日本語ファイル名（Shift-JIS）・大容量ZIPのオンデマンド解凍に対応。<br>
+          対応：PDF（CAD図面文字化け対策済）・画像・動画・Office（Excel/Word/PPTX）・テキスト/コード・HTML
+        </div>
+        <div class="memory-estimate" id="memoryEstimate"></div>
+        <button id="heroOpenBtn" class="btn-primary" type="button" style="padding: 10px 20px; font-size: 0.95rem;">
+          📂 ZIPファイルを選択
+        </button>
+      </div>
+    </div>
+
+    <!-- 左ペイン：エクスプローラー -->
+    <section id="explorerPane">
+      <div class="explorer-top">
+        <div class="zip-meta">
+          <span class="zip-name" id="zipFileName">未選択</span>
+          <span id="zipFileStats"></span>
+        </div>
+        <button id="extractFolderBtn" type="button" style="width:100%; justify-content:center;">📦 このフォルダをまとめて解凍</button>
+        <input type="search" id="searchInput" class="search-input" placeholder="🔍 ファイル名で検索...">
+      </div>
+      <nav class="breadcrumbs" id="breadcrumbs"></nav>
+      <ul class="file-list" id="fileList"></ul>
+    </section>
+
+    <!-- 右ペイン：ビュアー -->
+    <section id="viewerPane">
+      <div class="viewer-toolbar">
+        <div class="viewer-title-wrap">
+          <button id="backToListBtn" type="button">← 一覧</button>
+          <span class="viewer-filename" id="viewerFilename">ファイルを選択してください</span>
+        </div>
+        <div class="viewer-actions" id="viewerActions" style="display: none;">
+          <button id="shareFileBtn" type="button" style="display: none;">📤 共有/保存</button>
+          <button id="downloadFileBtn" class="btn-primary" type="button">⬇ ダウンロード</button>
+        </div>
+      </div>
+      <div class="viewer-body" id="viewerBody">
+        <div class="empty-state">左の一覧からファイルを選択するとここにプレビューが表示されます。</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- パスワード入力モーダル -->
+  <div class="modal-backdrop" id="pwModal">
+    <div class="modal-box">
+      <div class="modal-title">🔒 パスワード付きファイル</div>
+      <div id="pwMessage" style="font-size: 0.85rem; color: var(--text-muted);">解凍パスワードを入力してください。</div>
+      <input type="password" id="pwInput" class="modal-input" placeholder="パスワード">
+      <div class="modal-actions">
+        <button id="pwCancelBtn" type="button">キャンセル</button>
+        <button id="pwOkBtn" class="btn-primary" type="button">解凍する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モバイル向けフォルダ一括解凍モーダル -->
+  <div class="modal-backdrop" id="extractModal">
+    <div class="modal-box">
+      <div class="modal-title">📦 フォルダをまとめて保存</div>
+      <div id="extractModalDesc" style="font-size: 0.84rem; color: var(--text-muted); line-height: 1.5;"></div>
+      <div class="modal-btn-stack">
+        <button id="extractShareBtn" class="btn-primary" type="button">📤 共有シートでまとめて保存（ファイル数が少ない時向け）</button>
+        <button id="extractRezipBtn" type="button">🗜️ パス解除・文字化け修正済みZIPで保存（フォルダ階層を維持）</button>
+      </div>
+      <div class="modal-actions">
+        <button id="extractCancelBtn" type="button">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ローディング表示 -->
+  <div class="loading-toast" id="loadingToast">
+    <div class="spinner"></div>
+    <span id="loadingText">処理中...</span>
+  </div>
+
+  <script>
+    // ==========================================
+    // 初期設定・バージョン一元管理・PWA登録
+    // ==========================================
+    const APP_VERSION = 'v0.1';
+    const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'];
+
+    const $ = (id) => document.getElementById(id);
+
+    document.title = `ZipView PWA (${APP_VERSION})`;
+    $('appVersionBadge').textContent = APP_VERSION;
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('ServiceWorker登録スキップ:', err);
+        });
+      });
+    }
+
+    // PDF.js Worker設定（オフラインキャッシュ対象URLと完全一致させる）
+    const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_CDN}/build/pdf.worker.min.js`;
+    }
+
+    // ==========================================
+    // アプリ状態管理
+    // ==========================================
+    const state = {
+      zipReader: null,
+      entries: [],         // { path, name, dir, isDir, size, encrypted, rawEntry }
+      currentDir: '',      // '' = ルート, 'folder/sub/'
+      searchQuery: '',
+      cachedPassword: '',
+      activeEntry: null,
+      activeBlob: null,
+      activeObjectUrls: [],
+      viewerType: null,    // 'pdf' | 'image' | 'other'
+      pdfDoc: null,
+      pdfPage: 1,
+      pdfScale: 1,
+      pdfGoPage: null,
+      imgScale: 1,
+      imgRotate: 0,
+      recommendedSingleLimitBytes: 300 * 1024 * 1024
+    };
+
+    // ==========================================
+    // ユーティリティ
+    // ==========================================
+    function showLoading(text = '処理中...') {
+      $('loadingText').textContent = text;
+      $('loadingToast').classList.add('show');
+    }
+    function hideLoading() {
+      $('loadingToast').classList.remove('show');
+    }
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+      return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+    function cleanupObjectUrls() {
+      state.activeObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+      state.activeObjectUrls = [];
+    }
+    function createTrackedUrl(blob) {
+      const url = URL.createObjectURL(blob);
+      state.activeObjectUrls.push(url);
+      return url;
+    }
+    function getExt(filename) {
+      const idx = filename.lastIndexOf('.');
+      return idx > -1 ? filename.slice(idx + 1).toLowerCase() : '';
+    }
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // 日本語ファイル名（Shift-JIS / UTF-8）文字化け対策デコード
+    function decodeEntryFilename(entry) {
+      if (entry.filenameUTF8 || !entry.rawFilename) {
+        return entry.filename;
+      }
+      try {
+        const bytes = entry.rawFilename;
+        const detected = Encoding.detect(bytes);
+        return Encoding.convert(bytes, {
+          to: 'UNICODE',
+          from: detected || 'SJIS',
+          type: 'string'
+        });
+      } catch {
+        return entry.filename;
+      }
+    }
+
+    // テキストデータの文字コード自動判定デコード
+    function decodeTextBuffer(uint8Array) {
+      try {
+        const detected = Encoding.detect(uint8Array);
+        return Encoding.convert(uint8Array, {
+          to: 'UNICODE',
+          from: detected || 'UTF8',
+          type: 'string'
+        });
+      } catch {
+        return new TextDecoder('utf-8', { fatal: false }).decode(uint8Array);
+      }
+    }
+
+    function getFileIcon(name, isDir, encrypted) {
+      if (isDir) return '📁';
+      const ext = getExt(name);
+      const lock = encrypted ? '🔒' : '';
+      if (ext === 'pdf') return lock + '📕';
+      if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) return lock + '🖼️';
+      if (['mp4', 'webm', 'mov', 'm4v'].includes(ext)) return lock + '🎬';
+      if (['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext)) return lock + '🎵';
+      if (['xlsx', 'xls', 'csv'].includes(ext)) return lock + '📊';
+      if (['docx', 'doc'].includes(ext)) return lock + '📘';
+      if (['pptx', 'ppt'].includes(ext)) return lock + '📙';
+      if (['html', 'htm'].includes(ext)) return lock + '🌐';
+      if (['json', 'js', 'ts', 'css', 'xml', 'yml', 'yaml', 'py', 'bat', 'ps1'].includes(ext)) return lock + '💻';
+      if (['txt', 'md', 'log', 'ini'].includes(ext)) return lock + '📄';
+      if (['dwg', 'dxf'].includes(ext)) return lock + '📐';
+      return lock + '📎';
+    }
+
+    // ==========================================
+    // ネットワーク状態・テーマ切替
+    // ==========================================
+    function updateNetworkStatus() {
+      const badge = $('netStatus');
+      if (navigator.onLine) {
+        badge.className = 'status-badge status-online';
+        badge.textContent = '● オンライン';
+      } else {
+        badge.className = 'status-badge status-offline';
+        badge.textContent = '● オフライン(キャッシュ)';
+      }
+    }
+    window.addEventListener('online', updateNetworkStatus);
+    window.addEventListener('offline', updateNetworkStatus);
+    updateNetworkStatus();
+
+    $('themeBtn').addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem('zipview-theme', next);
+    });
+    if (localStorage.getItem('zipview-theme') === 'dark') {
+      document.documentElement.dataset.theme = 'dark';
+    }
+
+    // ==========================================
+    // ZIP読み込み（オンデマンド方式）
+    // ==========================================
+    async function openZipFile(file) {
+      if (!file) return;
+      showLoading('ZIPの目次を読み込み中...');
+      try {
+        if (state.zipReader) {
+          await state.zipReader.close().catch(() => {});
+        }
+        cleanupObjectUrls();
+        state.cachedPassword = '';
+        state.activeEntry = null;
+        state.activeBlob = null;
+        state.currentDir = '';
+        state.searchQuery = '';
+        $('searchInput').value = '';
+
+        // BlobReaderにより大容量ZIPでも全体をメモリ展開せず目次だけ読む
+        state.zipReader = new zip.ZipReader(new zip.BlobReader(file));
+        const rawEntries = await state.zipReader.getEntries();
+
+        const dirSet = new Set();
+        const parsed = [];
+
+        for (const raw of rawEntries) {
+          let fullPath = decodeEntryFilename(raw).replace(/\\/g, '/').replace(/^\/+/, '');
+          if (!fullPath || fullPath.startsWith('__MACOSX/') || fullPath.endsWith('/.DS_Store') || fullPath === '.DS_Store') {
+            continue;
+          }
+
+          const isDir = raw.directory || fullPath.endsWith('/');
+          const cleanPath = isDir ? fullPath.replace(/\/+$/, '') : fullPath;
+          const parts = cleanPath.split('/');
+          const name = parts.pop();
+          const parentDir = parts.length ? parts.join('/') + '/' : '';
+
+          // 中間フォルダが明示的にエントリされていないZIPへの対策
+          let acc = '';
+          for (const p of parts) {
+            const prev = acc;
+            acc += p + '/';
+            if (!dirSet.has(acc)) {
+              dirSet.add(acc);
+              parsed.push({ path: acc, name: p, dir: prev, isDir: true, size: 0, encrypted: false, rawEntry: null });
+            }
+          }
+
+          if (isDir) {
+            const dPath = cleanPath + '/';
+            if (!dirSet.has(dPath)) {
+              dirSet.add(dPath);
+              parsed.push({ path: dPath, name, dir: parentDir, isDir: true, size: 0, encrypted: false, rawEntry: null });
+            }
+          } else {
+            parsed.push({
+              path: cleanPath,
+              name,
+              dir: parentDir,
+              isDir: false,
+              size: raw.uncompressedSize || 0,
+              encrypted: !!raw.encrypted,
+              rawEntry: raw
+            });
+          }
+        }
+
+        state.entries = parsed;
+        $('zipFileName').textContent = file.name;
+        const fileCount = parsed.filter((e) => !e.isDir).length;
+        $('zipFileStats').textContent = `${fileCount}ファイル (${formatBytes(file.size)})`;
+        $('dropZoneOverlay').classList.add('hidden');
+        document.body.classList.remove('mobile-viewing');
+
+        $('viewerFilename').textContent = 'ファイルを選択してください';
+        $('viewerActions').style.display = 'none';
+        $('viewerBody').innerHTML = '<div class="empty-state">一覧からファイルを選択するとプレビューが表示されます。</div>';
+
+        renderExplorer();
+      } catch (err) {
+        console.error(err);
+        alert('ZIPファイルの読み込みに失敗しました。\n破損しているか、非対応の形式の可能性があります。\n' + err.message);
+      } finally {
+        hideLoading();
+      }
+    }
+
+    // ==========================================
+    // エクスプローラー描画
+    // ==========================================
+    function renderExplorer() {
+      // パンくずリスト
+      const bc = $('breadcrumbs');
+      bc.innerHTML = '';
+      const rootSpan = document.createElement('span');
+      rootSpan.className = 'crumb';
+      rootSpan.textContent = '🏠 ルート';
+      rootSpan.onclick = () => { state.currentDir = ''; renderExplorer(); };
+      bc.appendChild(rootSpan);
+
+      if (state.currentDir) {
+        const parts = state.currentDir.replace(/\/$/, '').split('/');
+        let acc = '';
+        parts.forEach((p) => {
+          acc += p + '/';
+          const sep = document.createElement('span');
+          sep.className = 'crumb-sep';
+          sep.textContent = '/';
+          bc.appendChild(sep);
+
+          const c = document.createElement('span');
+          c.className = 'crumb';
+          c.textContent = p;
+          const targetDir = acc;
+          c.onclick = () => { state.currentDir = targetDir; renderExplorer(); };
+          bc.appendChild(c);
+        });
+      }
+
+      // 表示対象フィルタリング
+      const q = state.searchQuery.trim().toLowerCase();
+      let items;
+      if (q) {
+        items = state.entries.filter((e) => !e.isDir && e.path.toLowerCase().includes(q));
+      } else {
+        items = state.entries.filter((e) => e.dir === state.currentDir);
+      }
+
+      // フォルダ優先＋名前順ソート
+      items.sort((a, b) => {
+        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+        return a.name.localeCompare(b.name, 'ja', { numeric: true });
+      });
+
+      const listEl = $('fileList');
+      listEl.innerHTML = '';
+
+      // 上の階層へ戻る項目
+      if (!q && state.currentDir) {
+        const li = document.createElement('li');
+        li.className = 'file-item';
+        li.innerHTML = `<span class="file-icon">↩️</span><div class="file-info"><div class="file-name">.. (上のフォルダへ)</div></div>`;
+        li.onclick = () => {
+          const parts = state.currentDir.replace(/\/$/, '').split('/');
+          parts.pop();
+          state.currentDir = parts.length ? parts.join('/') + '/' : '';
+          renderExplorer();
+        };
+        listEl.appendChild(li);
+      }
+
+      if (items.length === 0) {
+        listEl.innerHTML += '<li style="padding:20px; text-align:center; color:var(--text-muted); font-size:0.85rem;">ファイルがありません</li>';
+        return;
+      }
+
+      for (const item of items) {
+        const li = document.createElement('li');
+        li.className = 'file-item' + (state.activeEntry && state.activeEntry.path === item.path ? ' active' : '');
+        const subText = item.isDir
+          ? 'フォルダ'
+          : `${formatBytes(item.size)}${q ? ' ・ ' + (item.dir || 'ルート') : ''}`;
+        li.innerHTML = `
+          <span class="file-icon">${getFileIcon(item.name, item.isDir, item.encrypted)}</span>
+          <div class="file-info">
+            <div class="file-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+            <div class="file-sub">${escapeHtml(subText)}</div>
+          </div>
+        `;
+        li.onclick = () => {
+          if (item.isDir) {
+            state.currentDir = item.path;
+            renderExplorer();
+          } else {
+            openEntry(item);
+          }
+        };
+        listEl.appendChild(li);
+      }
+    }
+
+    // ==========================================
+    // パスワード入力ダイアログ
+    // ==========================================
+    function askPassword(message = '解凍パスワードを入力してください。') {
+      return new Promise((resolve) => {
+        $('pwMessage').textContent = message;
+        $('pwInput').value = '';
+        $('pwModal').classList.add('open');
+        setTimeout(() => $('pwInput').focus(), 50);
+
+        const cleanup = () => {
+          $('pwModal').classList.remove('open');
+          $('pwOkBtn').onclick = null;
+          $('pwCancelBtn').onclick = null;
+          $('pwInput').onkeydown = null;
+        };
+
+        $('pwOkBtn').onclick = () => {
+          const val = $('pwInput').value;
+          cleanup();
+          resolve(val);
+        };
+        $('pwCancelBtn').onclick = () => {
+          cleanup();
+          resolve(null);
+        };
+        $('pwInput').onkeydown = (e) => {
+          if (e.key === 'Enter') $('pwOkBtn').click();
+          if (e.key === 'Escape') $('pwCancelBtn').click();
+        };
+      });
+    }
+
+    // ==========================================
+    // 個別ファイル解凍＆ビュアー振り分け
+    // ==========================================
+    async function extractEntryBlob(entry) {
+      let password = state.cachedPassword;
+      while (true) {
+        try {
+          const options = {};
+          if (entry.encrypted) {
+            if (!password) {
+              password = await askPassword(`「${entry.name}」のパスワードを入力してください。`);
+              if (password === null) return null;
+            }
+            options.password = password;
+          }
+          const blob = await entry.rawEntry.getData(new zip.BlobWriter(), options);
+          if (entry.encrypted) state.cachedPassword = password;
+          return blob;
+        } catch (err) {
+          const msg = String(err.message || err);
+          if (entry.encrypted && (msg.includes('password') || msg.includes('Invalid') || msg.includes('decrypt'))) {
+            password = await askPassword('パスワードが正しくありません。再入力してください。');
+            if (password === null) return null;
+          } else {
+            throw err;
+          }
+        }
+      }
+    }
+
+    async function openEntry(entry, navOptions = {}) {
+      if (entry.size > state.recommendedSingleLimitBytes) {
+        const ok = confirm(`このファイルは ${formatBytes(entry.size)} と大容量です（端末目安：${formatBytes(state.recommendedSingleLimitBytes)}）。\nメモリ不足になる可能性がありますが開きますか？`);
+        if (!ok) return;
+      }
+
+      showLoading(`「${entry.name}」を解凍中...`);
+      try {
+        const blob = await extractEntryBlob(entry);
+        if (!blob) return;
+
+        cleanupObjectUrls();
+        state.activeEntry = entry;
+        state.activeBlob = blob;
+        state.pdfDoc = null;
+        state.pdfGoPage = null;
+        state.viewerType = 'other';
+
+        renderExplorer();
+        $('viewerFilename').textContent = entry.name;
+        $('viewerActions').style.display = 'flex';
+        $('shareFileBtn').style.display = (navigator.share && navigator.canShare) ? 'inline-flex' : 'none';
+        document.body.classList.add('mobile-viewing');
+
+        await renderViewer(entry, blob, navOptions);
+      } catch (err) {
+        console.error(err);
+        $('viewerBody').innerHTML = `<div class="empty-state">ファイルの展開に失敗しました。<br><small>${escapeHtml(err.message || String(err))}</small></div>`;
+      } finally {
+        hideLoading();
+      }
+    }
+
+    // パン（マウスドラッグによるスクロール移動）有効化ヘルパー
+    function enableDragPan(container) {
+      let isDown = false;
+      let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+
+      container.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        isDown = true;
+        container.classList.add('dragging');
+        startX = e.clientX;
+        startY = e.clientY;
+        startLeft = container.scrollLeft;
+        startTop = container.scrollTop;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        container.scrollLeft = startLeft - (e.clientX - startX);
+        container.scrollTop = startTop - (e.clientY - startY);
+      });
+      const stopDrag = () => {
+        if (!isDown) return;
+        isDown = false;
+        container.classList.remove('dragging');
+      };
+      window.addEventListener('mouseup', stopDrag);
+      container.addEventListener('mouseleave', stopDrag);
+    }
+
+    // 同じフォルダ内の画像一覧を取得
+    function getSiblingImages(entry) {
+      return state.entries
+        .filter((e) => !e.isDir && e.dir === entry.dir && IMAGE_EXTS.includes(getExt(e.name)))
+        .sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }));
+    }
+
+    function navigateSiblingImage(delta) {
+      if (state.viewerType !== 'image' || !state.activeEntry) return;
+      const list = getSiblingImages(state.activeEntry);
+      const idx = list.findIndex((e) => e.path === state.activeEntry.path);
+      const next = list[idx + delta];
+      if (next) openEntry(next);
+    }
+
+    // ==========================================
+    // 各種ビュアー実装
+    // ==========================================
+    async function renderViewer(entry, blob, navOptions = {}) {
+      const ext = getExt(entry.name);
+      const body = $('viewerBody');
+      body.innerHTML = '';
+
+      if (ext === 'pdf') {
+        state.viewerType = 'pdf';
+        await renderPdfViewer(entry, blob, body, navOptions);
+      } else if (IMAGE_EXTS.includes(ext)) {
+        state.viewerType = 'image';
+        renderImageViewer(entry, blob, ext, body, navOptions);
+      } else if (['mp4', 'webm', 'mov', 'm4v'].includes(ext)) {
+        const url = createTrackedUrl(new Blob([blob], { type: `video/${ext === 'mov' ? 'mp4' : ext}` }));
+        body.innerHTML = `<div class="media-stage"><video controls playsinline src="${url}"></video></div>`;
+      } else if (['mp3', 'wav', 'm4a', 'ogg', 'flac'].includes(ext)) {
+        const url = createTrackedUrl(blob);
+        body.innerHTML = `<div class="media-stage"><audio controls src="${url}" style="width:100%; max-width:480px;"></audio></div>`;
+      } else if (['html', 'htm'].includes(ext)) {
+        await renderHtmlViewer(blob, body);
+      } else if (['xlsx', 'xls'].includes(ext)) {
+        await renderExcelViewer(blob, body);
+      } else if (ext === 'docx') {
+        await renderDocxViewer(blob, body);
+      } else if (ext === 'pptx') {
+        await renderPptxViewer(blob, body);
+      } else if (['txt', 'json', 'csv', 'md', 'js', 'ts', 'css', 'xml', 'yml', 'yaml', 'log', 'ini', 'py', 'bat', 'ps1', 'sh', 'sql'].includes(ext)) {
+        await renderTextViewer(blob, ext, body);
+      } else {
+        body.innerHTML = `
+          <div class="empty-state">
+            <div style="font-size:2.5rem; margin-bottom:10px;">${getFileIcon(entry.name, false, false)}</div>
+            <div style="font-weight:700; margin-bottom:6px;">この形式（.${escapeHtml(ext || '不明')}）は直接プレビュー非対応です</div>
+            <div style="font-size:0.85rem; margin-bottom:16px;">右上の「ダウンロード」または「共有/保存」から端末へ保存し、専用アプリ（CADビュアー等）で開いてください。</div>
+          </div>
+        `;
+      }
+    }
+
+    // 1. PDFビュアー（AutoCAD由来PDFの文字化け対策・デフォルト幅合わせ・パン・ホイールズーム対応）
+    async function renderPdfViewer(entry, blob, container, navOptions = {}) {
+      if (!window.pdfjsLib) {
+        container.innerHTML = '<div class="empty-state">PDFライブラリの読み込みに失敗しました（オンラインで一度起動してください）。</div>';
+        return;
+      }
+
+      const controls = document.createElement('div');
+      controls.className = 'sub-controls';
+      controls.innerHTML = `
+        <button id="pdfPrev" type="button">◀ 前</button>
+        <span id="pdfPageInfo">- / -</span>
+        <button id="pdfNext" type="button">次 ▶</button>
+        <span style="margin-left:auto;"></span>
+        <button id="pdfZoomOut" type="button">－</button>
+        <span id="pdfZoomInfo">100%</span>
+        <button id="pdfZoomIn" type="button">＋</button>
+        <button id="pdfFit" type="button">幅に合わせる</button>
+      `;
+      const pdfWrap = document.createElement('div');
+      pdfWrap.className = 'pdf-container';
+      const canvas = document.createElement('canvas');
+      pdfWrap.appendChild(canvas);
+      container.append(controls, pdfWrap);
+      enableDragPan(pdfWrap);
+
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const loadingTask = pdfjsLib.getDocument({
+        data,
+        cMapUrl: `${PDFJS_CDN}/cmaps/`,
+        cMapPacked: true,
+        standardFontDataUrl: `${PDFJS_CDN}/standard_fonts/`,
+        useSystemFonts: true,
+        enableXfa: true
+      });
+
+      state.pdfDoc = await loadingTask.promise;
+      state.pdfPage = navOptions.page || 1;
+
+      const calcFitScale = async () => {
+        const page = await state.pdfDoc.getPage(state.pdfPage);
+        const vp = page.getViewport({ scale: 1 });
+        return Math.max(0.3, Math.min(4, (pdfWrap.clientWidth - 36) / vp.width));
+      };
+
+      // デフォルトを画面幅に合わせる
+      state.pdfScale = await calcFitScale();
+
+      const renderPage = async () => {
+        showLoading(`PDF描画中 (${state.pdfPage}/${state.pdfDoc.numPages})...`);
+        try {
+          const page = await state.pdfDoc.getPage(state.pdfPage);
+          const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+          const viewport = page.getViewport({ scale: state.pdfScale });
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = `${Math.floor(viewport.width)}px`;
+          canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+          const ctx = canvas.getContext('2d');
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          await page.render({ canvasContext: ctx, viewport }).promise;
+
+          $('pdfPageInfo').textContent = `${state.pdfPage} / ${state.pdfDoc.numPages}`;
+          $('pdfZoomInfo').textContent = `${Math.round(state.pdfScale * 100)}%`;
+        } finally {
+          hideLoading();
+        }
+      };
+
+      const goPage = (targetPage, fromHistory = false) => {
+        if (!state.pdfDoc) return;
+        const clamped = Math.max(1, Math.min(state.pdfDoc.numPages, targetPage));
+        if (clamped === state.pdfPage && fromHistory) return;
+        state.pdfPage = clamped;
+        if (!fromHistory) {
+          history.pushState({ zipviewNav: true, type: 'pdf', path: entry.path, page: state.pdfPage }, '');
+        }
+        pdfWrap.scrollTop = 0;
+        renderPage();
+      };
+      state.pdfGoPage = goPage;
+
+      if (!navOptions.fromHistory) {
+        history.pushState({ zipviewNav: true, type: 'pdf', path: entry.path, page: state.pdfPage }, '');
+      }
+
+      $('pdfPrev').onclick = () => { if (state.pdfPage > 1) goPage(state.pdfPage - 1); };
+      $('pdfNext').onclick = () => { if (state.pdfPage < state.pdfDoc.numPages) goPage(state.pdfPage + 1); };
+      $('pdfZoomIn').onclick = () => { state.pdfScale = Math.min(state.pdfScale * 1.2, 5); renderPage(); };
+      $('pdfZoomOut').onclick = () => { state.pdfScale = Math.max(state.pdfScale / 1.2, 0.25); renderPage(); };
+      $('pdfFit').onclick = async () => { state.pdfScale = await calcFitScale(); renderPage(); };
+
+      // マウスホイールで拡大・縮小
+      let wheelTimer = null;
+      pdfWrap.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        state.pdfScale = Math.max(0.25, Math.min(5, state.pdfScale * factor));
+        $('pdfZoomInfo').textContent = `${Math.round(state.pdfScale * 100)}%`;
+        clearTimeout(wheelTimer);
+        wheelTimer = setTimeout(() => renderPage(), 90);
+      }, { passive: false });
+
+      await renderPage();
+    }
+
+    // 2. 画像ビュアー（デフォルト幅合わせ・パン・ホイールズーム・前後画像切替対応）
+    function renderImageViewer(entry, blob, ext, container, navOptions = {}) {
+      state.imgScale = 1;
+      state.imgRotate = 0;
+      const mime = ext === 'svg' ? 'image/svg+xml' : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+      const url = createTrackedUrl(new Blob([blob], { type: mime }));
+
+      const siblings = getSiblingImages(entry);
+      const curIdx = siblings.findIndex((e) => e.path === entry.path);
+
+      if (!navOptions.fromHistory) {
+        history.pushState({ zipviewNav: true, type: 'image', path: entry.path }, '');
+      }
+
+      const controls = document.createElement('div');
+      controls.className = 'sub-controls';
+      controls.innerHTML = `
+        <button id="imgPrev" type="button" ${curIdx <= 0 ? 'disabled' : ''}>◀ 前</button>
+        <span id="imgIdxInfo">${curIdx + 1} / ${siblings.length}</span>
+        <button id="imgNext" type="button" ${curIdx >= siblings.length - 1 ? 'disabled' : ''}>次 ▶</button>
+        <span style="margin-left:auto;"></span>
+        <button id="imgZoomOut" type="button">－</button>
+        <span id="imgZoomInfo">100%</span>
+        <button id="imgZoomIn" type="button">＋</button>
+        <button id="imgFit" type="button">幅に合わせる</button>
+        <button id="imgRotate" type="button">↻ 90°回転</button>
+      `;
+      const stage = document.createElement('div');
+      stage.className = 'media-stage pannable';
+      const inner = document.createElement('div');
+      inner.className = 'img-pan-inner';
+      const img = document.createElement('img');
+      img.src = url;
+      inner.appendChild(img);
+      stage.appendChild(inner);
+      container.append(controls, stage);
+      enableDragPan(stage);
+
+      let natW = 800;
+      const applyImg = () => {
+        img.style.width = `${Math.max(40, Math.round(natW * state.imgScale))}px`;
+        img.style.height = 'auto';
+        img.style.transform = `rotate(${state.imgRotate}deg)`;
+        $('imgZoomInfo').textContent = `${Math.round(state.imgScale * 100)}%`;
+      };
+      const fitWidth = () => {
+        const availW = Math.max(200, stage.clientWidth - 36);
+        state.imgScale = Math.max(0.1, Math.min(5, availW / natW));
+        applyImg();
+      };
+
+      img.onload = () => {
+        natW = img.naturalWidth || 800;
+        fitWidth();
+      };
+
+      $('imgPrev').onclick = () => navigateSiblingImage(-1);
+      $('imgNext').onclick = () => navigateSiblingImage(1);
+      $('imgZoomIn').onclick = () => { state.imgScale = Math.min(state.imgScale * 1.2, 6); applyImg(); };
+      $('imgZoomOut').onclick = () => { state.imgScale = Math.max(state.imgScale / 1.2, 0.1); applyImg(); };
+      $('imgFit').onclick = fitWidth;
+      $('imgRotate').onclick = () => { state.imgRotate = (state.imgRotate + 90) % 360; applyImg(); };
+
+      // マウスホイールで拡大・縮小
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        state.imgScale = Math.max(0.1, Math.min(6, state.imgScale * factor));
+        applyImg();
+      }, { passive: false });
+    }
+
+    // 3. テキスト・コードビュアー
+    async function renderTextViewer(blob, ext, container) {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      let text = decodeTextBuffer(buf);
+
+      if (ext === 'json') {
+        try { text = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+      }
+
+      const pre = document.createElement('pre');
+      pre.className = 'code-viewer';
+      pre.textContent = text;
+      container.appendChild(pre);
+    }
+
+    // 4. HTMLビュアー（プレビュー / ソース切替）
+    async function renderHtmlViewer(blob, container) {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const htmlText = decodeTextBuffer(buf);
+
+      const controls = document.createElement('div');
+      controls.className = 'sub-controls';
+      controls.innerHTML = `
+        <button id="htmlPreviewBtn" class="btn-primary" type="button">🌐 プレビュー</button>
+        <button id="htmlSourceBtn" type="button">💻 ソースコード</button>
+      `;
+      const contentArea = document.createElement('div');
+      contentArea.style.cssText = 'flex:1; display:flex; min-height:0;';
+      container.append(controls, contentArea);
+
+      const showPreview = () => {
+        $('htmlPreviewBtn').classList.add('btn-primary');
+        $('htmlSourceBtn').classList.remove('btn-primary');
+        contentArea.innerHTML = '';
+        const iframe = document.createElement('iframe');
+        iframe.className = 'html-frame';
+        iframe.setAttribute('sandbox', 'allow-scripts');
+        iframe.srcdoc = htmlText;
+        contentArea.appendChild(iframe);
+      };
+      const showSource = () => {
+        $('htmlSourceBtn').classList.add('btn-primary');
+        $('htmlPreviewBtn').classList.remove('btn-primary');
+        contentArea.innerHTML = '';
+        const pre = document.createElement('pre');
+        pre.className = 'code-viewer';
+        pre.textContent = htmlText;
+        contentArea.appendChild(pre);
+      };
+
+      $('htmlPreviewBtn').onclick = showPreview;
+      $('htmlSourceBtn').onclick = showSource;
+      showPreview();
+    }
+
+    // 5. Excelビュアー (SheetJS)
+    async function renderExcelViewer(blob, container) {
+      if (!window.XLSX) {
+        container.innerHTML = '<div class="empty-state">Excelライブラリの読み込みに失敗しました。</div>';
+        return;
+      }
+      const data = await blob.arrayBuffer();
+      const wb = XLSX.read(data, { type: 'array' });
+
+      const controls = document.createElement('div');
+      controls.className = 'sub-controls';
+      const wrap = document.createElement('div');
+      wrap.className = 'excel-wrap';
+      container.append(controls, wrap);
+
+      const showSheet = (name) => {
+        controls.querySelectorAll('button').forEach((b) => {
+          b.classList.toggle('btn-primary', b.dataset.sheet === name);
+        });
+        wrap.innerHTML = XLSX.utils.sheet_to_html(wb.Sheets[name]);
+      };
+
+      wb.SheetNames.forEach((name) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.sheet = name;
+        btn.textContent = name;
+        btn.onclick = () => showSheet(name);
+        controls.appendChild(btn);
+      });
+
+      if (wb.SheetNames.length) showSheet(wb.SheetNames[0]);
+    }
+
+    // 6. Wordビュアー (docx-preview)
+    async function renderDocxViewer(blob, container) {
+      if (!window.docx) {
+        container.innerHTML = '<div class="empty-state">Wordライブラリの読み込みに失敗しました。</div>';
+        return;
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'docx-wrap';
+      container.appendChild(wrap);
+      await docx.renderAsync(blob, wrap, null, { inWrapper: true, ignoreWidth: false });
+    }
+
+    // 7. PowerPoint簡易ビュアー（PPTX内部XML＋画像解析）
+    async function renderPptxViewer(blob, container) {
+      const wrap = document.createElement('div');
+      wrap.className = 'pptx-wrap';
+      container.appendChild(wrap);
+
+      const pptReader = new zip.ZipReader(new zip.BlobReader(blob));
+      try {
+        const entries = await pptReader.getEntries();
+        const entryMap = new Map(entries.map((e) => [e.filename, e]));
+        const parser = new DOMParser();
+
+        // スライドXMLを番号順に抽出
+        const slideEntries = entries
+          .filter((e) => /^ppt\/slides\/slide\d+\.xml$/.test(e.filename))
+          .sort((a, b) => {
+            const na = parseInt(a.filename.match(/slide(\d+)\.xml/)[1], 10);
+            const nb = parseInt(b.filename.match(/slide(\d+)\.xml/)[1], 10);
+            return na - nb;
+          });
+
+        if (!slideEntries.length) {
+          wrap.innerHTML = '<div class="empty-state">スライドが見つかりませんでした。</div>';
+          return;
+        }
+
+        const mediaCache = new Map();
+        const getMediaUrl = async (targetPath) => {
+          const norm = targetPath.replace(/^\.\.\//, 'ppt/');
+          if (mediaCache.has(norm)) return mediaCache.get(norm);
+          const mEntry = entryMap.get(norm);
+          if (!mEntry) return null;
+          const mBlob = await mEntry.getData(new zip.BlobWriter());
+          const url = createTrackedUrl(mBlob);
+          mediaCache.set(norm, url);
+          return url;
+        };
+
+        for (let i = 0; i < slideEntries.length; i++) {
+          const sEntry = slideEntries[i];
+          const xmlText = await sEntry.getData(new zip.TextWriter());
+          const doc = parser.parseFromString(xmlText, 'application/xml');
+
+          // テキスト段落抽出
+          const paragraphs = [];
+          const pNodes = doc.getElementsByTagName('a:p');
+          for (const p of pNodes) {
+            const tNodes = p.getElementsByTagName('a:t');
+            let line = '';
+            for (const t of tNodes) line += t.textContent;
+            if (line.trim()) paragraphs.push(line);
+          }
+
+          // リレーションから画像抽出
+          const relPath = sEntry.filename.replace('ppt/slides/', 'ppt/slides/_rels/') + '.rels';
+          const relEntry = entryMap.get(relPath);
+          const imgUrls = [];
+          if (relEntry) {
+            const relXml = parser.parseFromString(await relEntry.getData(new zip.TextWriter()), 'application/xml');
+            const rels = relXml.getElementsByTagName('Relationship');
+            for (const r of rels) {
+              const type = r.getAttribute('Type') || '';
+              const target = r.getAttribute('Target') || '';
+              if (type.includes('/image') && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(target)) {
+                const url = await getMediaUrl(target);
+                if (url) imgUrls.push(url);
+              }
+            }
+          }
+
+          const card = document.createElement('div');
+          card.className = 'pptx-slide';
+          card.innerHTML = `
+            <div class="pptx-slide-num">スライド ${i + 1} / ${slideEntries.length}</div>
+            <div class="pptx-text">${paragraphs.length ? paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('') : '<p style="color:#94a3b8;">(テキストなし)</p>'}</div>
+            ${imgUrls.length ? `<div class="pptx-images">${imgUrls.map((u) => `<img src="${u}" alt="slide image">`).join('')}</div>` : ''}
+          `;
+          wrap.appendChild(card);
+        }
+      } finally {
+        await pptReader.close().catch(() => {});
+      }
+    }
+
+    // ==========================================
+    // ファイル保存（ダウンロード・共有）
+    // ==========================================
+    $('downloadFileBtn').addEventListener('click', () => {
+      if (!state.activeBlob || !state.activeEntry) return;
+      const url = URL.createObjectURL(state.activeBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = state.activeEntry.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    });
+
+    $('shareFileBtn').addEventListener('click', async () => {
+      if (!state.activeBlob || !state.activeEntry) return;
+      try {
+        const file = new File([state.activeBlob], state.activeEntry.name, { type: state.activeBlob.type || 'application/octet-stream' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: state.activeEntry.name });
+        } else {
+          $('downloadFileBtn').click();
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') $('downloadFileBtn').click();
+      }
+    });
+
+    // ==========================================
+    // UIイベント紐付け
+    // ==========================================
+    $('openZipBtn').onclick = () => $('zipFileInput').click();
+    $('heroOpenBtn').onclick = () => $('zipFileInput').click();
+    $('zipFileInput').onchange = (e) => {
+      if (e.target.files[0]) openZipFile(e.target.files[0]);
+      e.target.value = '';
+    };
+
+    $('searchInput').oninput = (e) => {
+      state.searchQuery = e.target.value;
+      renderExplorer();
+    };
+
+    $('backToListBtn').onclick = () => {
+      document.body.classList.remove('mobile-viewing');
+    };
+
+    // ==========================================
+    // 端末メモリ目安の自動計算・トップ画面表示
+    // ==========================================
+    function renderMemoryEstimate() {
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isIPad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isAndroid = /Android/i.test(ua);
+      const devMem = navigator.deviceMemory; // GB (Chrome系で取得可能)
+
+      let zipLimitLabel = '〜約2GB';
+      let singleLimitMB = 300;
+      let deviceLabel = 'PC / 一般ブラウザ';
+
+      if (isIOS) {
+        deviceLabel = isIPad ? 'iPad (Safari/PWA)' : 'iPhone (Safari/PWA)';
+        zipLimitLabel = isIPad ? '〜約2GB' : '〜約1.5GB';
+        singleLimitMB = isIPad ? 250 : 150;
+      } else if (devMem) {
+        deviceLabel = `${isAndroid ? 'Android' : 'PC'} (メモリ目安 ${devMem}GB)`;
+        if (devMem <= 2) { zipLimitLabel = '〜約1GB'; singleLimitMB = 150; }
+        else if (devMem <= 4) { zipLimitLabel = '〜約2GB'; singleLimitMB = 300; }
+        else if (devMem <= 8) { zipLimitLabel = '〜約4GB'; singleLimitMB = 600; }
+        else { zipLimitLabel = '〜約4GB以上'; singleLimitMB = 1024; }
+      } else if (isAndroid) {
+        deviceLabel = 'Android端末';
+        zipLimitLabel = '〜約2GB';
+        singleLimitMB = 250;
+      } else {
+        zipLimitLabel = '〜約4GB';
+        singleLimitMB = 500;
+      }
+
+      state.recommendedSingleLimitBytes = singleLimitMB * 1024 * 1024;
+      const singleLabel = singleLimitMB >= 1024 ? `〜約${(singleLimitMB / 1024).toFixed(0)}GB` : `〜約${singleLimitMB}MB`;
+
+      $('memoryEstimate').innerHTML = `
+        📊 <strong>この端末の対応目安（推定）</strong>：${escapeHtml(deviceLabel)}<br>
+        ZIP全体の閲覧：<strong>${zipLimitLabel}</strong> ／ 単体ファイル・一括解凍：<strong>${singleLabel}</strong>
+        <small>※オンデマンド解凍のためZIP自体は大きくても目次を開けますが、単体の巨大動画や大量一括解凍はメモリ上限に依存します。</small>
+      `;
+    }
+    renderMemoryEstimate();
+
+    // ==========================================
+    // フォルダ全体の一括解凍（PC直接書込 / モバイル代替2方式）
+    // ==========================================
+    function getTargetFolderFiles() {
+      return state.entries.filter((e) => !e.isDir && e.path.startsWith(state.currentDir));
+    }
+
+    async function extractFolderToPcDirectory(targets) {
+      let rootHandle;
+      try {
+        rootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        throw err;
+      }
+
+      showLoading(`一括解凍を開始中 (0/${targets.length})...`);
+      try {
+        let count = 0;
+        for (const entry of targets) {
+          count++;
+          showLoading(`解凍・保存中 (${count}/${targets.length}): ${entry.name}`);
+          const blob = await extractEntryBlob(entry);
+          if (!blob) return; // パスワードキャンセル
+
+          const relPath = entry.path.slice(state.currentDir.length);
+          const parts = relPath.split('/').filter(Boolean);
+          const fileName = parts.pop();
+
+          let dirHandle = rootHandle;
+          for (const dirName of parts) {
+            dirHandle = await dirHandle.getDirectoryHandle(dirName, { create: true });
+          }
+          const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        }
+        alert(`フォルダ内の ${count} ファイルを保存しました。`);
+      } finally {
+        hideLoading();
+      }
+    }
+
+    async function extractFolderViaShare(targets) {
+      if (!navigator.share || !navigator.canShare) {
+        alert('このブラウザは共有シートでのファイル一括保存に対応していません。「パス解除済みZIPで保存」をご利用ください。');
+        return;
+      }
+      showLoading(`共有用ファイルを準備中 (0/${targets.length})...`);
+      try {
+        const files = [];
+        for (let i = 0; i < targets.length; i++) {
+          showLoading(`解凍中 (${i + 1}/${targets.length}): ${targets[i].name}`);
+          const blob = await extractEntryBlob(targets[i]);
+          if (!blob) return;
+          files.push(new File([blob], targets[i].name, { type: blob.type || 'application/octet-stream' }));
+        }
+        if (navigator.canShare({ files })) {
+          await navigator.share({ files, title: $('zipFileName').textContent });
+        } else {
+          alert('ファイル数や容量がOSの共有上限を超えています。「パス解除・文字化け修正済みZIPで保存」をお試しください。');
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') alert('共有保存に失敗しました: ' + err.message);
+      } finally {
+        hideLoading();
+      }
+    }
+
+    async function extractFolderViaCleanZip(targets) {
+      showLoading(`再梱包ZIPを作成中 (0/${targets.length})...`);
+      const writer = new zip.ZipWriter(new zip.BlobWriter('application/zip'));
+      try {
+        for (let i = 0; i < targets.length; i++) {
+          const entry = targets[i];
+          showLoading(`再梱包中 (${i + 1}/${targets.length}): ${entry.name}`);
+          const blob = await extractEntryBlob(entry);
+          if (!blob) { await writer.close(); return; }
+          const relPath = entry.path.slice(state.currentDir.length);
+          await writer.add(relPath, new zip.BlobReader(blob));
+        }
+        const outBlob = await writer.close();
+        const folderLabel = state.currentDir
+          ? state.currentDir.replace(/\/$/, '').split('/').pop()
+          : $('zipFileName').textContent.replace(/\.zip$/i, '');
+        const url = URL.createObjectURL(outBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${folderLabel}_解凍済.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } finally {
+        hideLoading();
+      }
+    }
+
+    $('extractFolderBtn').onclick = async () => {
+      const targets = getTargetFolderFiles();
+      if (!targets.length) {
+        alert('このフォルダ内に解凍できるファイルがありません。');
+        return;
+      }
+      const totalSize = targets.reduce((sum, e) => sum + e.size, 0);
+
+      // PC (Chrome / Edge等) の直接フォルダ書き出し
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          await extractFolderToPcDirectory(targets);
+        } catch (err) {
+          console.error(err);
+          alert('フォルダへの書き出しに失敗しました: ' + err.message);
+        }
+        return;
+      }
+
+      // モバイル端末向け代替メニュー表示
+      const folderName = state.currentDir || 'ルート全体';
+      $('extractModalDesc').textContent = `対象：「${folderName}」（${targets.length}ファイル / 合計 ${formatBytes(totalSize)}）。モバイル端末の制限により、保存方法を選択してください。`;
+      $('extractModal').classList.add('open');
+
+      $('extractShareBtn').onclick = () => {
+        $('extractModal').classList.remove('open');
+        extractFolderViaShare(targets);
+      };
+      $('extractRezipBtn').onclick = () => {
+        $('extractModal').classList.remove('open');
+        extractFolderViaCleanZip(targets);
+      };
+    };
+
+    $('extractCancelBtn').onclick = () => $('extractModal').classList.remove('open');
+
+    // ==========================================
+    // キーボード操作（→/↓ で次、←/↑ で前）
+    // ==========================================
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || $('pwModal').classList.contains('open') || $('extractModal').classList.contains('open')) {
+        return;
+      }
+      if (state.viewerType === 'pdf' && state.pdfDoc && state.pdfGoPage) {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (state.pdfPage < state.pdfDoc.numPages) state.pdfGoPage(state.pdfPage + 1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (state.pdfPage > 1) state.pdfGoPage(state.pdfPage - 1);
+        }
+      } else if (state.viewerType === 'image') {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          navigateSiblingImage(1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          navigateSiblingImage(-1);
+        }
+      }
+    });
+
+    // ==========================================
+    // ブラウザの「進む／戻る」（マウスサイドボタン含む）連動
+    // ==========================================
+    window.addEventListener('popstate', (e) => {
+      const st = e.state;
+      if (!st || !st.zipviewNav) return;
+
+      if (st.type === 'pdf') {
+        if (state.activeEntry && state.activeEntry.path === st.path && state.pdfGoPage) {
+          state.pdfGoPage(st.page, true);
+        } else {
+          const target = state.entries.find((item) => item.path === st.path);
+          if (target) openEntry(target, { page: st.page, fromHistory: true });
+        }
+      } else if (st.type === 'image') {
+        const target = state.entries.find((item) => item.path === st.path);
+        if (target && (!state.activeEntry || state.activeEntry.path !== st.path)) {
+          openEntry(target, { fromHistory: true });
+        }
+      }
+    });
+
+    // ドラッグ＆ドロップ対応（画面全体）
+    const dropCard = $('dropCard');
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropCard.classList.add('dragover');
+    });
+    window.addEventListener('dragleave', () => {
+      dropCard.classList.remove('dragover');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropCard.classList.remove('dragover');
+      const file = e.dataTransfer.files[0];
+      if (file && file.name.toLowerCase().endsWith('.zip')) {
+        openZipFile(file);
+      }
+    });
+  </script>
+</body>
+</html>

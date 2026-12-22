@@ -1,0 +1,18 @@
+{
+  "name": "ZipView PWA - ブラウザZIP解凍＆ビュアー",
+  "short_name": "ZipView",
+  "description": "端末内完結でZIP解凍・閲覧・保存ができるオフライン対応PWAアプリ",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
